@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Survivor Shooter – HARD MODE</title>
+
+<style>
+html,body{margin:0;overflow:hidden;background:#070707;color:white;font-family:Arial}
+canvas{display:block;background:#18241e}
+#ui{position:fixed;top:10px;left:10px;z-index:10;font-size:14px}
+#shop{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;z-index:20}
+.shopBtn{border:2px solid white;padding:10px 20px;margin:6px;cursor:pointer}
+.shopBtn:hover{background:white;color:black}
+</style>
+</head>
+
+<body>
+<div id="ui">
+<div id="hp"></div>
+<div id="xp"></div>
+<div id="money"></div>
+<div id="wave"></div>
+<div id="weapon"></div>
+</div>
+
+<div id="shop">
+<h1>HARD MODE SHOP</h1>
+<div class="shopBtn" onclick="buy('damage')">+ Damage ($600)</div>
+<div class="shopBtn" onclick="buy('speed')">+ Speed ($600)</div>
+<div class="shopBtn" onclick="buy('magnet')">+ XP Magnet ($600)</div>
+<div class="shopBtn" onclick="toggleShop()">Close (B)</div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const c=document.getElementById("game"),x=c.getContext("2d");
+function resize(){c.width=innerWidth;c.height=innerHeight}
+addEventListener("resize",resize);resize();
+
+/* INPUT */
+const k={};let mx=0,my=0,shoot=false;
+addEventListener("keydown",e=>{k[e.key.toLowerCase()]=true;
+if(e.key==="b")toggleShop();
+if(e.key==="f")document.documentElement.requestFullscreen();
+if(e.key==="p"||e.key==="Escape")document.exitFullscreen();});
+addEventListener("keyup",e=>k[e.key.toLowerCase()]=false);
+addEventListener("mousemove",e=>{mx=e.clientX;my=e.clientY});
+addEventListener("mousedown",()=>shoot=true);
+addEventListener("mouseup",()=>shoot=false);
+
+/* PLAYER (NERFED) */
+const p={
+x:innerWidth/2,y:innerHeight/2,r:15,
+hp:100,max:100,
+speed:2.6,
+angle:0,
+xp:0,lvl:1,
+mag:60,
+dashCd:0,
+meleeCd:0
+};
+
+/* WEAPONS (NERFED EARLY) */
+const guns=[
+{name:"Pistol",dmg:7,rate:20,spd:7},
+{name:"Rifle",dmg:6,rate:7,spd:9},
+{name:"Shotgun",dmg:5,rate:30,spd:6,spread:6},
+{name:"SMG",dmg:3,rate:3,spd:8},
+{name:"Sniper",dmg:35,rate:50,spd:14},
+{name:"Flamer",dmg:2,rate:4,spd:5}
+];
+let gun=0,cd=0;
+
+/* GAME */
+let wave=1,money=0,shop=false;
+const bullets=[],enemies=[],xpOrbs=[];
+
+/* ENEMY FACTORY */
+function spawnEnemy(type){
+let edge=Math.floor(Math.random()*4);
+let xPos=edge<2?(edge===0?-50:c.width+50):Math.random()*c.width;
+let yPos=edge>=2?(edge===2?-50:c.height+50):Math.random()*c.height;
+
+let e={x:xPos,y:yPos};
+if(type==="fast"){e.r=12;e.spd=3;e.hp=40+wave*5}
+else if(type==="tank"){e.r=30;e.spd=0.8;e.hp=250+wave*30}
+else if(type==="boss"){e.r=50;e.spd=1;e.hp=1200+wave*80}
+else{e.r=18;e.spd=1.6;e.hp=60+wave*10}
+return e;
+}
+
+function spawnWave(){
+let count=wave*4+Math.floor(wave*1.5);
+for(let i=0;i<count;i++)enemies.push(spawnEnemy(Math.random()<0.3?"fast":"normal"));
+if(wave%3===0)enemies.push(spawnEnemy("tank"));
+if(wave%10===0)enemies.push(spawnEnemy("boss"));
+}
+spawnWave();
+
+/* SHOP */
+function toggleShop(){shop=!shop;document.getElementById("shop").style.display=shop?"flex":"none"}
+function buy(t){
+if(money<600)return;
+money-=600;
+if(t==="damage")guns.forEach(g=>g.dmg+=1);
+if(t==="speed")p.speed+=0.3;
+if(t==="magnet")p.mag+=40;
+}
+
+/* UPDATE */
+function update(){
+if(shop)return;
+
+if(k.w)p.y-=p.speed;if(k.s)p.y+=p.speed;if(k.a)p.x-=p.speed;if(k.d)p.x+=p.speed;
+
+p.angle=Math.atan2(my-p.y,mx-p.x);
+
+if(k.shift&&p.dashCd<=0){p.speed*=2;p.dashCd=120}
+if(p.dashCd>0){p.dashCd--;if(p.dashCd===0)p.speed/=2}
+
+if(k.m&&p.meleeCd<=0){
+enemies.forEach(e=>{
+if(Math.hypot(e.x-p.x,e.y-p.y)<40)e.hp-=30;
+});
+p.meleeCd=90;
+}
+if(p.meleeCd>0)p.meleeCd--;
+
+cd--;
+if(shoot&&cd<=0){
+cd=guns[gun].rate;
+let g=guns[gun];
+let shots=g.spread||1;
+for(let i=0;i<shots;i++){
+let a=p.angle+(Math.random()-.5)*(g.spread||0)*0.1;
+bullets.push({x:p.x,y:p.y,a,s:g.spd,d:g.dmg});
+}}
+
+bullets.forEach((b,i)=>{
+b.x+=Math.cos(b.a)*b.s;
+b.y+=Math.sin(b.a)*b.s;
+if(b.x<0||b.y<0||b.x>c.width||b.y>c.height)bullets.splice(i,1);
+});
+
+enemies.forEach((e,ei)=>{
+let dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy);
+e.x+=dx/d*e.spd;e.y+=dy/d*e.spd;
+
+if(d<e.r+p.r)p.hp-=0.8;
+
+bullets.forEach((b,bi)=>{
+if(Math.hypot(b.x-e.x,b.y-e.y)<e.r){e.hp-=b.d;bullets.splice(bi,1)}
+});
+
+if(e.hp<=0){
+money+=20;
+xpOrbs.push({x:e.x,y:e.y});
+enemies.splice(ei,1);
+}
+});
+
+xpOrbs.forEach((o,i)=>{
+let dx=p.x-o.x,dy=p.y-o.y,d=Math.hypot(dx,dy);
+if(d<p.mag){o.x+=dx/d*2;o.y+=dy/d*2}
+if(d<10){p.xp+=8;xpOrbs.splice(i,1)}
+});
+
+if(p.xp>=p.lvl*150){p.lvl++;p.hp=p.max}
+
+if(enemies.length===0){wave++;spawnWave()}
+if(p.hp<=0){alert("YOU DIED. HARD MODE.");location.reload()}
+
+document.getElementById("hp").innerText=`HP: ${Math.floor(p.hp)}`;
+document.getElementById("xp").innerText=`XP: ${p.xp} | Lv ${p.lvl}`;
+document.getElementById("money").innerText=`$${money}`;
+document.getElementById("wave").innerText=`Wave: ${wave}`;
+document.getElementById("weapon").innerText=`Gun: ${guns[gun].name}`;
+}
+
+/* DRAW */
+function draw(){
+x.clearRect(0,0,c.width,c.height);
+
+x.save();x.translate(p.x,p.y);x.rotate(p.angle);
+x.fillStyle="#3fa34d";x.fillRect(-14,-10,28,20);
+x.restore();
+
+x.fillStyle="yellow";
+bullets.forEach(b=>{x.beginPath();x.arc(b.x,b.y,3,0,Math.PI*2);x.fill()});
+
+x.fillStyle="crimson";
+enemies.forEach(e=>{x.beginPath();x.arc(e.x,e.y,e.r,0,Math.PI*2);x.fill()});
+
+x.fillStyle="cyan";
+xpOrbs.forEach(o=>{x.beginPath();x.arc(o.x,o.y,3,0,Math.PI*2);x.fill()});
+}
+
+/* LOOP */
+function loop(){update();draw();requestAnimationFrame(loop)}
+loop();
+
+addEventListener("keydown",e=>{
+if(e.key>="1"&&e.key<="6")gun=parseInt(e.key)-1});
+</script>
+</body>
+</html>
